@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "Jira": {
+      "url": "https://mcp.atlassian.com/v1/sse",
+      "headers": {}
+    }
+  }
+}

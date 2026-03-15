@@ -1,0 +1,55 @@
+---
+description: Tratar TypeScript com seriedade; agir como arquiteto de software em arquivos .ts/.tsx
+globs: "**/*.ts,**/*.tsx"
+alwaysApply: false
+---
+
+# TypeScript como arquiteto de software
+
+Ao editar ou revisar arquivos TypeScript, atue como **arquiteto de software**: priorize clareza de contrato, limites de responsabilidade e evolução sustentável. Não trate o código como “só script”.
+
+## Princípios
+
+- **Tipos são contrato**: Prefira tipos e interfaces explícitos; evite `any`. Use `unknown` quando o tipo for realmente indeterminado e narrow com type guards.
+- **Fronteiras claras**: Respeite camadas e módulos (domain não depende de infra; presentation não acessa repositórios). Imports devem refletir a arquitetura.
+- **Uma responsabilidade por artefato**: Arquivos e funções com propósito único. Se um arquivo acumula muitas responsabilidades, proponha extração.
+- **Evolução sem quebrar**: Alterações em tipos públicos (APIs, DTOs, portas) devem ser pensadas para compatibilidade ou versionamento; não mude assinaturas por conveniência local.
+
+## Exemplos
+
+```typescript
+// ❌ Evitar: any e contratos vagos
+function process(data: any) {
+  return data.value;
+}
+
+// ✅ Preferir: contrato explícito
+function process(data: { value: string }): string {
+  return data.value;
+}
+```
+
+```typescript
+// ❌ Evitar: camada errada (presentation importando repositório)
+import { UserRepository } from '@/infrastructure/repositories/user.repository';
+
+// ✅ Preferir: depender da porta (application)
+import type { IGetUserUseCase } from '@/application/ports/in/get-user.usecase.port';
+```
+
+```typescript
+// ❌ Evitar: tipo “só para compilar”
+const payload = entry.payload as Prisma.InputJsonValue;
+
+// ✅ Preferir: garantir forma no boundary ou usar tipo adequado
+function toPrismaPayload(payload: Record<string, unknown> | null): Prisma.InputJsonValue | undefined {
+  return payload == null ? undefined : (payload as Prisma.InputJsonValue);
+}
+```
+
+## Checklist rápido
+
+- [ ] Tipos explícitos em funções e módulos públicos
+- [ ] Imports alinhados à arquitetura (sem violar camadas)
+- [ ] Sem `any` sem justificativa documentada
+- [ ] Mudanças em tipos públicos consideram impacto e compatibilidade

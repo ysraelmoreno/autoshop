@@ -1,0 +1,53 @@
+---
+description: Estrutura de módulos do autocore_backend – pastas, nomes e onde colocar cada artefato
+globs: "autocore_backend/src/**/*.ts"
+alwaysApply: false
+---
+
+# Estrutura de Módulos (autocore_backend)
+
+Cada módulo em `src/modules/<nome>/` segue a mesma árvore. Respeite os caminhos para manter a arquitetura (domain isolado, application sem infra, presentation só use cases).
+
+## Árvore obrigatória
+
+```
+modules/<module>/
+  domain/
+    aggregates/          # <entidade>.aggregate.ts
+    value-objects/       # <conceito>.vo.ts
+    entities/            # entidades internas ao aggregate (quando houver)
+    events/              # <nome>.event.ts (payloads imutáveis)
+    repositories/        # <entidade>.repository.interface.ts (apenas interface)
+  application/
+    constants.ts         # Symbols: REPOSITORY, USE_CASE, etc.
+    ports/
+      in/                # *.*.usecase.port.ts (contrato do use case)
+      out/               # *.*.interface.ts (contrato de repositório/serviço externo)
+    use-cases/           # *.*.usecase.ts (implementa port in)
+    dto/                 # create-*.dto.ts, update-*.dto.ts, *-response.dto.ts
+    mappers/             # <entidade>.mapper.ts (aggregate → DTO)
+  infrastructure/
+    persistence/         # prisma-<entidade>.repository.ts
+    handlers/            # *-on-*.handler.ts (event handlers)
+  presentation/
+    http/                # <recurso>.controller.ts
+  <module>.module.ts
+```
+
+## Nomenclatura
+
+- **Aggregate**: `*.aggregate.ts`; estende `BaseAggregate` (id, tenantId, version).
+- **Value object**: `*.vo.ts`; sem dependências de framework.
+- **Port in**: `*-*.usecase.port.ts` (ex.: `create-client.usecase.port.ts`); interface com `execute(...)`.
+- **Use case**: `*-*.usecase.ts`; implementa a port in e injeta port out / TENANT_CONTEXT.
+- **Repository interface**: em `domain/repositories/`; todos os métodos com `tenantId` como primeiro parâmetro.
+- **Implementação de repositório**: em `infrastructure/persistence/`; nome `prisma-<entidade>.repository.ts` (ou in-memory quando aplicável).
+- **Controller**: em `presentation/http/`; injeta apenas interfaces de use case (port in), nunca repositório ou aggregate.
+
+## Shared
+
+- `shared/domain/`: base-aggregate, domain-event, tenant-context.interface, base-repository (se houver).
+- `shared/application/ports/`: event-bus (quando usado entre módulos).
+- `shared/infrastructure/`: prisma, tenant, events, logging.
+
+Novos módulos não criam camadas em `shared` sem necessidade; reutilizem o que já existe.

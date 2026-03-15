@@ -1,0 +1,51 @@
+---
+description: Boas práticas de injeção, use cases e repositórios no autocore_backend
+globs: "autocore_backend/src/**/*.ts"
+alwaysApply: false
+---
+
+# Wiring e Padrões (autocore_backend)
+
+## Tokens de injeção
+
+- **Constants**: todos os tokens (Symbol) ficam em `application/constants.ts`: `*_REPOSITORY`, `*_USE_CASE`, etc.
+- **Module**: o `*.module.ts` declara `providers` com `{ provide: TOKEN, useClass: Implementação }`. Repositório e use cases são providos assim; controllers não são listados em providers (Nest usa o decorator).
+
+```typescript
+// ✅ Module
+{ provide: CLIENT_REPOSITORY, useClass: PrismaClientRepository },
+{ provide: CREATE_CLIENT_USE_CASE, useClass: CreateClientUseCase },
+```
+
+## Controller
+
+- Injeta **apenas** interfaces de use case (ports in), via `@Inject(TOKEN)`.
+- Não importa domain nem infrastructure. Não chama repositório nem aggregate diretamente.
+
+```typescript
+// ✅ Controller
+@Inject(CREATE_CLIENT_USE_CASE) private readonly createClient: ICreateClientUseCase
+```
+
+## Use case
+
+- Implementa a interface da port in (ex.: `ICreateClientUseCase`).
+- Construtor: injeta `TENANT_CONTEXT`, repositório (interface) e demais portas out; usa tokens de `constants`.
+- Obtém `tenantId` com `this.tenantContext.getTenantId()` e repassa em todas as chamadas ao repositório.
+
+```typescript
+// ✅ Use case
+@Inject(CLIENT_REPOSITORY) private readonly repository: IClientRepository
+const tenantId = this.tenantContext.getTenantId();
+await this.repository.save(tenantId, aggregate);
+```
+
+## Repositório
+
+- **Interface** em `domain/repositories/`: todos os métodos têm `tenantId` como primeiro parâmetro (`findById(tenantId, id)`, `save(tenantId, entity)`, etc.).
+- **Implementação** em `infrastructure/persistence/`: recebe `PrismaService` (ou store em memória), converte modelo de persistência ↔ aggregate; em `save`, valida version para optimistic locking quando aplicável.
+
+## Eventos entre módulos
+
+- Publicar: use case (ou handler) injeta `EVENT_BUS` (shared) e chama `eventBus.publish(event)`.
+- Consumir: handler em `infrastructure/handlers/` com `OnModuleInit` que faz `eventBus.subscribe('EventType', handler)`. Não importar domain de outro módulo; usar apenas o payload do evento.

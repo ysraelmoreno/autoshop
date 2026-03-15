@@ -1,0 +1,232 @@
+---
+alwaysApply: true
+---
+
+# Auto Core – Architectural Lint Enforcement Policy
+
+## 1. Objetivo
+
+Formalizar as regras automatizadas de lint arquitetural para garantir que o Monolito Modular em NestJS preserve:
+
+- Separação clara de camadas
+- Isolamento entre módulos
+- Independência do domínio
+- Preparação para futura extração de serviços
+
+Este documento define regras obrigatórias que devem ser aplicadas via ferramentas automatizadas (ESLint, dependency-cruiser, CI pipeline).
+
+---
+
+# 2. Princípios Arquiteturais
+
+A arquitetura é baseada em:
+
+- DDD (Domain-Driven Design)
+- Bounded Contexts
+- Hexagonal Architecture
+- Monolito Modular disciplinado
+
+Fluxo permitido de dependências:
+
+Presentation → Application → Domain
+Infrastructure → Domain (implementação de contratos)
+
+Domain nunca depende de nenhuma camada externa.
+
+---
+
+# 3. Regras Estruturais Obrigatórias
+
+## REGRA A1 – Independência do Domínio
+
+Escopo:
+
+modules/\*/domain/\*\*
+
+Proibido importar:
+
+- @nestjs/\*
+- ORM (Prisma, TypeORM etc.)
+- infrastructure
+- presentation
+- módulos externos
+
+Permitido:
+
+- Arquivos do próprio domain
+- shared/domain
+
+Violação: ERRO CRÍTICO
+
+## REGRA A2 – Application não depende de Infrastructure
+
+Escopo:
+
+modules/\*/application/\*\*
+
+Proibido importar:
+
+modules/\*/infrastructure/\*\*
+
+Permitido:
+
+- domain
+- shared
+- contracts públicos de outros módulos
+
+Violação: ERRO
+
+## REGRA A3 – Presentation isolada
+
+Escopo:
+
+modules/\*/presentation/\*\*
+
+Proibido importar:
+
+- domain
+- infrastructure
+
+Controllers devem depender exclusivamente de use cases.
+
+Violação: ERRO
+
+## REGRA A4 – Proibição de acesso direto entre Domínios
+
+Um módulo não pode importar diretamente:
+
+modules/other-module/domain/\*\*
+
+Comunicação deve ocorrer via:
+
+- contracts públicos
+- interfaces
+- eventos
+
+Violação: ERRO CRÍTICO
+
+## REGRA A5 – Proibição de dependência circular
+
+Nenhum módulo pode gerar dependência circular.
+
+Violação: ERRO CRÍTICO
+
+---
+
+# 4. Regras de Multi-Tenant
+
+## REGRA M1 – tenantId obrigatório em repositórios
+
+Todos os métodos de repositório devem receber tenantId como parâmetro explícito.
+
+Proibido:
+
+findById(id)
+
+Obrigatório:
+
+findById(tenantId, id)
+
+Violação: WARNING CRÍTICO
+
+## REGRA M2 – Índice lógico por tenant
+
+Toda entidade persistida deve possuir tenantId.
+
+Violação: ERRO
+
+---
+
+# 5. Regras de Concorrência
+
+## REGRA C1 – Aggregate Root com version
+
+Todo Aggregate Root deve possuir campo:
+
+version: number
+
+Violação: WARNING CRÍTICO
+
+## REGRA C2 – UseCase não manipula múltiplos aggregates externos
+
+Se um UseCase manipular aggregates de módulos diferentes diretamente:
+
+→ Gerar alerta arquitetural.
+
+Recomendação automática:
+
+- Usar evento
+- Usar saga
+
+---
+
+# 6. Regras para Eventos
+
+## REGRA E1 – Evento é puro
+
+Arquivos em domain/events não podem importar:
+
+- EventBus concreto
+- Broker
+- Logger
+
+Eventos são apenas payload imutável.
+
+Violação: ERRO
+
+---
+
+# 7. Ferramentas Obrigatórias
+
+1. ESLint com regras customizadas
+2. dependency-cruiser para análise de dependência
+3. Verificação automática no CI
+4. Bloqueio de PR em caso de violação
+
+---
+
+# 8. Política de CI
+
+Pipeline deve falhar se:
+
+- Existirem dependências proibidas
+- Houver dependência circular
+- Domain importar infra
+- Presentation acessar repository
+
+Sem exceções manuais.
+
+---
+
+# 9. Política de Exceções
+
+Exceções arquiteturais só podem ocorrer mediante:
+
+- Documento técnico justificando
+- Aprovação formal
+- Registro de débito técnico
+
+Exceções temporárias devem ter prazo definido.
+
+---
+
+# 10. Indicadores de Saúde Arquitetural
+
+Métricas monitoradas:
+
+- Zero dependências proibidas
+- Zero circular dependencies
+- 100% aggregates com version
+- 100% entidades com tenantId
+
+Qualquer violação ativa indica risco estrutural.
+
+---
+
+# 11. Conclusão
+
+Arquitetura não é garantida por convenção.
+
+Ela deve ser garantida por automação.
+
+Se as regras não estiverem no CI, elas não existem.

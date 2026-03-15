@@ -1,0 +1,456 @@
+// Prisma schema – multi-tenant (REGRA M2). Connection URL in prisma.config.ts (Prisma 7+).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------------------------------------------------------------------------
+// Branch (US-017 – Multi-Branch)
+// ---------------------------------------------------------------------------
+
+model Branch {
+  id        String   @id
+  tenantId  String
+  version   Int
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, name])
+  @@index([tenantId, id])
+}
+
+// ---------------------------------------------------------------------------
+// Department (hybrid: system types + custom)
+// ---------------------------------------------------------------------------
+
+model Department {
+  id        String   @id
+  tenantId  String
+  version   Int
+  name      String
+  type      String   // WORKSHOP | SALES | HR | FINANCE | PARTS | CUSTOM
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, name])
+  @@index([tenantId, isActive])
+  @@index([tenantId, type])
+}
+
+// ---------------------------------------------------------------------------
+// Tenant Identity
+// Architectural exception to REGRA M2: Tenant IS the tenant — its id is the tenantId.
+// ---------------------------------------------------------------------------
+
+model Tenant {
+  id        String   @id
+  version   Int
+
+  legalName String
+  tradeName String
+  taxId     String   @unique
+  legalType String   // MEI | LTDA | SA | EIRELI | SLU
+  country   String
+  timezone  String
+  currency  String
+  language  String
+
+  billingAddress      Json? // { street, number, complement, neighborhood, city, state, zipCode, country }
+  headquartersAddress Json? // same shape as billingAddress
+
+  primaryContact   Json? // { name, email, phone }
+  financialContact Json? // same shape
+  technicalContact Json? // same shape
+
+  enabledFeatures Json @default("[]") // string[] of FeatureKey values
+
+  onboardingCompleted Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  memberships TenantMembership[]
+}
+
+// ---------------------------------------------------------------------------
+// Auth – Global User with Tenant Memberships
+// Architectural exception to REGRA M2: User is a global entity (no tenantId).
+// Tenant scoping is enforced via TenantMembership.
+// ---------------------------------------------------------------------------
+
+model User {
+  id           String   @id
+  version      Int
+  email        String   @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  memberships   TenantMembership[]
+  refreshTokens RefreshToken[]
+}
+
+model TenantMembership {
+  id           String  @id
+  userId       String
+  tenantId     String
+  version      Int
+  roleId       String
+  branchId     String?
+  departmentId String?
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  role   Role   @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, tenantId])
+  @@index([userId])
+  @@index([tenantId, userId])
+}
+
+model Role {
+  id           String   @id
+  tenantId     String
+  version      Int
+  name         String   // ADMIN | MANAGER | STAFF
+  branchId     String?
+  departmentId String?
+  permissions  Json     // ["module:action", ...]
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  memberships TenantMembership[]
+
+  @@unique([tenantId, name, departmentId])
+  @@index([tenantId, id])
+  @@index([tenantId, departmentId])
+}
+
+// ---------------------------------------------------------------------------
+// Clients
+// ---------------------------------------------------------------------------
+
+model Client {
+  id        String   @id
+  tenantId  String
+  version   Int
+  document  String
+  name      String
+  type      String   // "PF" | "PJ"
+  tradeName String?
+  email     String?
+  phone     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, document])
+  @@index([tenantId, id])
+}
+
+// ---------------------------------------------------------------------------
+// Service Catalog
+// ---------------------------------------------------------------------------
+
+model ServiceCatalogEntry {
+  id               String   @id
+  tenantId         String
+  version          Int
+  name             String
+  description      String?
+  defaultPrice     Float
+  category         String?
+  estimatedMinutes Int?
+  isActive         Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([tenantId, isActive])
+}
+
+// ---------------------------------------------------------------------------
+// Product Catalog
+// ---------------------------------------------------------------------------
+
+model ProductCatalogEntry {
+  id           String   @id
+  tenantId     String
+  version      Int
+  name         String
+  description  String?
+  sku          String?
+  defaultPrice Float
+  category     String?
+  brand        String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([tenantId, sku])
+  @@index([tenantId, isActive])
+}
+
+// ---------------------------------------------------------------------------
+// Service Order
+// ---------------------------------------------------------------------------
+
+model ServiceOrder {
+  id                  String    @id
+  tenantId            String
+  version             Int
+  code                String
+  clientId            String
+  vehicleId           String
+  assignedEmployeeId  String?
+  createdByEmployeeId String?
+  branchId            String?
+  status              String    // DRAFT | APPROVED | IN_PROGRESS | DONE | CANCELLED
+  complaint           String?
+  initialDiagnosis    String?
+  odometer            Int?
+  fuelLevel           String?   // EMPTY | QUARTER | HALF | THREE_QUARTER | FULL
+  requestedAt         DateTime?
+  expectedDeliveryAt  DateTime?
+  notes               String?
+  inspection          Json?
+  attachments         Json?
+  discount            Float     @default(0)
+  approvedBy          String?
+  approvalChannel     String?
+  approvedAt          DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  items ServiceOrderItem[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, id])
+  @@index([tenantId, branchId])
+}
+
+model ServiceOrderItem {
+  id              String  @id
+  serviceOrderId  String
+  description     String
+  type            String  // PART | SERVICE
+  quantity        Int
+  unitPrice       Float
+  inventoryItemId String?
+  serviceId       String?
+  productId       String?
+
+  serviceOrder ServiceOrder @relation(fields: [serviceOrderId], references: [id], onDelete: Cascade)
+
+  @@index([serviceOrderId])
+}
+
+// ---------------------------------------------------------------------------
+// Inventory
+// ---------------------------------------------------------------------------
+
+model InventoryItem {
+  id                 String   @id
+  tenantId           String
+  version            Int
+  sku                String
+  name               String
+  branchId           String?
+  availableQuantity   Int
+  reservedQuantity   Int
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@unique([tenantId, sku])
+  @@index([tenantId, id])
+  @@index([tenantId, branchId])
+}
+
+// ---------------------------------------------------------------------------
+// Employee (operational staff — separate from auth User)
+// ---------------------------------------------------------------------------
+
+model Employee {
+  id              String   @id
+  tenantId        String
+  version         Int
+  userId          String
+  displayName     String
+  position        String   // MECHANIC | ELECTRICIAN | BODY_SHOP | PAINTER | DIAGNOSTICIAN | ATTENDANT | MANAGER
+  specializations Json     // string[] — e.g. ["engine", "transmission", "brakes"]
+  branchId        String?
+  departmentId    String?
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([tenantId, userId])
+  @@index([tenantId, branchId])
+  @@index([tenantId, departmentId])
+  @@index([tenantId, isActive])
+}
+
+// ---------------------------------------------------------------------------
+// Customer Vehicle (veículo do cliente para serviço)
+// ---------------------------------------------------------------------------
+
+model CustomerVehicle {
+  id        String   @id
+  tenantId  String
+  version   Int
+  clientId  String
+  plate     String
+  brand     String
+  model     String
+  year      Int
+  color     String?
+  mileage   Int?
+  vin       String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, plate])
+  @@index([tenantId, clientId])
+}
+
+// ---------------------------------------------------------------------------
+// Vehicle (Épico 7)
+// ---------------------------------------------------------------------------
+
+model Vehicle {
+  id          String   @id
+  tenantId    String
+  version     Int
+  plate       String
+  description String?
+  branchId    String?
+  status      String   // AVAILABLE | RESERVED | SOLD
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([tenantId, plate])
+  @@index([tenantId, id])
+  @@index([tenantId, branchId])
+}
+
+// ---------------------------------------------------------------------------
+// Finance — Unified Ledger (revenues + expenses)
+// ---------------------------------------------------------------------------
+
+model FinancialEntry {
+  id             String    @id
+  tenantId       String
+  version        Int
+  type           String    // REVENUE | EXPENSE
+  category       String    // SERVICE | PARTS_SALE | OTHER_REVENUE | PARTS_PURCHASE | RENT | SALARY | UTILITIES | SUPPLIER | MAINTENANCE | OTHER_EXPENSE
+  description    String
+  amount         Float     // always positive; type determines sign
+  paymentMethod  String?   // CASH | PIX | CREDIT_CARD | DEBIT_CARD (set when paid)
+  status         String    // PENDING | PAID | OVERDUE | CANCELLED
+  dueDate        DateTime
+  paidAt         DateTime?
+  serviceOrderId String?
+  departmentId   String?
+  branchId       String?
+  notes          String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([tenantId, type])
+  @@index([tenantId, status])
+  @@index([tenantId, dueDate])
+  @@index([tenantId, serviceOrderId])
+}
+
+// ---------------------------------------------------------------------------
+// Outbox (US-016)
+// ---------------------------------------------------------------------------
+
+model OutboxEvent {
+  id          String    @id
+  tenantId    String
+  type        String
+  aggregateId String
+  payload     Json
+  occurredAt  DateTime
+  processedAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([processedAt, createdAt])
+  @@index([tenantId, type])
+}
+
+// ---------------------------------------------------------------------------
+// Audit (US-013)
+// ---------------------------------------------------------------------------
+
+model AuditEntry {
+  id            String   @id
+  tenantId      String
+  version       Int
+  occurredAt    DateTime
+  action        String
+  entityType    String
+  entityId      String
+  payload       Json?
+  userId        String?
+  correlationId String?
+  createdAt     DateTime @default(now())
+
+  @@index([tenantId, entityType, entityId])
+  @@index([tenantId, occurredAt])
+}
+
+// ---------------------------------------------------------------------------
+// Backoffice – Super Admin (cross-tenant admin identity)
+// ---------------------------------------------------------------------------
+
+model SuperAdmin {
+  id           String   @id
+  email        String   @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model Invite {
+  id         String    @id
+  tenantId   String
+  email      String
+  roleName   String    @default("ADMIN")
+  token      String    @unique
+  expiresAt  DateTime
+  acceptedAt DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([tenantId])
+  @@index([email])
+}
+
+// ---------------------------------------------------------------------------
+// Refresh Token (rotation + revocation)
+// ---------------------------------------------------------------------------
+
+model RefreshToken {
+  id        String    @id
+  userId    String
+  tokenHash String    @unique
+  family    String
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([family])
+  @@index([expiresAt])
+}

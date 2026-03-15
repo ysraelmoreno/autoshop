@@ -1,0 +1,33 @@
+---
+description: Permission-based UI rendering conventions for the frontend
+globs: autocore_frontend/src/**/*.tsx
+alwaysApply: false
+---
+
+# Permission-Based UI Rendering
+
+Actions that require backend authorization must be conditionally rendered using `hasPermission()` from `useAuth()`.
+
+## Pattern
+
+```tsx
+import { useAuth } from "../../auth/state/auth.context";
+
+const { hasPermission } = useAuth();
+
+// Filter actions by permission before rendering
+const actions = getAllActions(status).filter((a) =>
+  hasPermission(a.permission),
+);
+```
+
+## Permission Format
+
+Permissions follow `module:action` convention (e.g., `service-order:approve`, `inventory:manage`).
+
+## Rules
+
+- Never show action buttons the user cannot execute
+- Map each UI action to its corresponding backend `@RequirePermission` string
+- Use `hasPermission()` for individual checks, filter arrays for bulk checks
+- Permissions are loaded via `GET /auth/me` after login/tenant-selection
